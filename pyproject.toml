@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "llm-eval-lab"
+version = "0.1.0"
+description = "A transparent, testable evaluation harness for OpenAI-compatible chat models."
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [{name = "Emxq7"}]
+dependencies = []
+
+[project.scripts]
+llm-eval = "llm_eval_lab.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["llm_eval_lab*"]
