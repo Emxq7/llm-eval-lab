@@ -1,74 +1,117 @@
 # LLM Eval Lab
+[![Tests](https://github.com/Emxq7/llm-eval-lab/actions/workflows/tests.yml/badge.svg)](https://github.com/Emxq7/llm-eval-lab/actions/workflows/tests.yml)
+[![Python](https://img.shields.io/badge/Python-3.10%2B-blue)](https://www.python.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-A small, reproducible evaluation harness for testing an OpenAI-compatible chat-completions model against a versioned prompt and a JSONL test set.
+**A configurable model-evaluation and regression-testing framework for chat-completion systems.**
 
-## What it demonstrates
+LLM Eval Lab executes versioned evaluation cases against an OpenAI-compatible chat-completions endpoint, applies explicit response-quality checks, and produces structured reports for review and comparison.
 
-- Calls a real chat-completions endpoint using an API key supplied through the environment.
-- Keeps provider, model, endpoint, temperature, and timeout configurable.
-- Runs the same evaluation cases against a model and records outputs, latency, and token usage when returned.
-- Scores outputs with transparent, deterministic checks: required concept coverage, forbidden phrase checks, non-empty output, and basic refusal detection.
-- Produces a machine-readable JSON report and a concise terminal summary.
-- Includes offline unit tests with a mocked HTTP transport; tests never require an API key or network access.
-- Runs tests automatically with GitHub Actions.
+## Capabilities
 
-> The scoring is intentionally transparent and lightweight. It is not a substitute for expert human review, semantic evaluation, or a validated benchmark.
+- **Provider integration:** configurable API base URL, model identifier, temperature, timeout, and environment-based credentials.
+- **Repeatable evaluation runs:** execute a JSONL evaluation set with stable case identifiers and task-level instructions.
+- **Deterministic scoring:** check required concept coverage, forbidden phrases, empty responses, and basic refusal markers.
+- **Operational telemetry:** capture response latency and provider-reported prompt/completion token counts when available.
+- **Machine-readable reporting:** export per-case responses, score breakdowns, aggregate pass rate, and average latency as JSON.
+- **Automated quality checks:** offline unit tests and GitHub Actions execution across Python 3.10, 3.11, and 3.12.
 
-## Requirements
+## Architecture
 
-- Python 3.10+
+| Component | Responsibility |
+|---|---|
+| `client.py` | HTTP request construction, authentication, provider response parsing, timing, and API error handling |
+| `runner.py` | Dataset validation, evaluation orchestration, aggregation, and report serialization |
+| `scoring.py` | Explicit, deterministic response checks and score breakdowns |
+| `cli.py` | Command-line configuration and execution |
+| `data/` | Version-controlled evaluation cases |
+| `tests/` | Isolated tests for client, runner, dataset handling, and scoring |
+| `.github/workflows/` | Continuous integration test matrix |
+
+## Execution
+
+### Requirements
+
+- Python 3.10 or later
+- An API key for the selected chat-completions provider
 - No third-party runtime dependencies
 
-## Quick start
+### Configure credentials
+
+Set the API key in your environment. Never commit credentials or place them in evaluation datasets.
+
+Linux/macOS:
 
 ```bash
-git clone https://github.com/Emxq7/llm-eval-lab.git
-cd llm-eval-lab
-export OPENAI_API_KEY="your-key"
-python -m llm_eval_lab run --dataset data/evaluation_cases.jsonl --model gpt-4o-mini --output reports/latest.json
+export OPENAI_API_KEY="your-api-key"
 ```
 
-For PowerShell:
+PowerShell:
 
 ```powershell
-$env:OPENAI_API_KEY="your-key"
-python -m llm_eval_lab run --dataset data/evaluation_cases.jsonl --model gpt-4o-mini --output reports/latest.json
+$env:OPENAI_API_KEY="your-api-key"
 ```
 
-The default endpoint is `https://api.openai.com/v1/chat/completions`. For another OpenAI-compatible provider, set `LLM_BASE_URL` or pass `--base-url`.
+The default endpoint is `https://api.openai.com/v1`. To use another OpenAI-compatible provider, set `LLM_BASE_URL` or supply `--base-url`.
 
-## Dataset format
+### Run an evaluation
 
-Each line in the JSONL dataset is one independent evaluation case with `id` and `prompt`, plus optional `system`, `category`, `required_concepts`, and `forbidden_phrases`. Required concepts and forbidden phrases use case-insensitive literal matching.
+```bash
+python -m llm_eval_lab run \
+  --dataset data/evaluation_cases.jsonl \
+  --model gpt-4o-mini \
+  --output reports/latest.json
+```
 
-## Example report
+The CLI reports aggregate results and writes a JSON report to the selected output path. API keys are not included in the report.
 
-The report includes model and endpoint metadata (never API keys), aggregate pass rate and average latency, per-case responses, scoring breakdowns, and token usage where available.
-
-## Design notes
-
-- `client.py` isolates HTTP/API concerns from evaluation logic.
-- `scoring.py` keeps scoring deterministic and independently testable.
-- `runner.py` orchestrates dataset loading, model calls, and report generation.
-- `cli.py` provides the command-line interface.
-- The test suite injects a fake transport to verify API parsing, error handling, dataset validation, and scoring without network access.
-
-## Limitations and responsible use
-
-- Literal phrase matching can under-score correct paraphrases and should be calibrated for each task.
-- A high automated score does not establish factual correctness.
-- For consequential use, add domain-expert review, source-grounded checks, and a documented adjudication process.
-- Respect provider terms, rate limits, privacy requirements, and data-handling rules. Do not send sensitive data to an API unless authorized.
-
-## Run tests
+### Run the test suite
 
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-## Suggested next steps
+Tests use a mocked HTTP transport; they do not require provider credentials or network access.
 
-1. Add task-specific test cases and have a domain expert validate the expected concepts.
-2. Add blinded side-by-side comparisons between model versions.
-3. Add semantic similarity or model-graded evaluation only with calibration and human audits.
-4. Track regressions across prompt/model versions in CI using a controlled, non-sensitive dataset.
+## Evaluation dataset contract
+
+Each non-empty line in a JSONL dataset represents one independent case:
+
+```json
+{
+  "id": "biology-001",
+  "category": "biology",
+  "system": "Answer accurately and concisely.",
+  "prompt": "Explain two important functions of the cell membrane.",
+  "required_concepts": ["controls what enters", "controls what leaves"],
+  "forbidden_phrases": ["produces the cell's energy"]
+}
+```
+
+Required fields are `id` and `prompt`. Optional fields are `category`, `system`, `required_concepts`, and `forbidden_phrases`. Case identifiers must be unique within a dataset.
+
+## Scoring methodology
+
+The current scorer applies transparent, case-insensitive literal phrase checks. A case passes when the response is non-empty, all required phrases are present, no forbidden phrase is detected, and no configured basic refusal marker is found. Each result includes matched and missing concepts and the outcome of each check.
+
+This scoring method is intentionally inspectable and reproducible. Literal phrase matching does not reliably recognize paraphrases, establish factual correctness, or replace semantic and expert evaluation. Benchmark validity depends on the quality of the dataset and its expected criteria. For consequential evaluation, use domain-reviewed cases, source-grounded verification, and human adjudication.
+
+## Report contents
+
+The JSON report contains:
+
+- Model identifier and report schema version
+- Aggregate case count, passed/failed count, pass rate, and average latency
+- Each case's identifier, category, prompt, model response, score breakdown, latency, and token counts when returned by the provider
+- An explicit scoring-method note
+
+## Security and operational considerations
+
+- Credentials are read from environment variables and are not serialized into reports.
+- Use non-sensitive prompts and datasets unless the provider and data-handling arrangements authorize the transfer.
+- Respect provider rate limits and service terms.
+- Review model responses and automated score failures before using results to make release or quality decisions.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
